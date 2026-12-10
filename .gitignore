@@ -1,0 +1,5 @@
+figures/
+.Rhistory
+.RData
+.Rproj.user/
+*.csv

@@ -1,0 +1,1037 @@
+
+> library(car)
+Loading required package: carData
+
+> library(lmtest)
+Loading required package: zoo
+
+Attaching package: 'zoo'
+
+The following objects are masked from 'package:base':
+
+    as.Date, as.Date.numeric
+
+
+> library(abess)
+
+ Thank you for using abess! To acknowledge our work, please cite the package:
+
+ Zhu J, Wang X, Hu L, Huang J, Jiang K, Zhang Y, Lin S, Zhu J (2022). 'abess: A Fast Best Subset Selection Library in Python and R.' Journal of Machine Learning Research, 23(202), 1-7. https://www.jmlr.org/papers/v23/21-1060.html.
+
+> library(glmnet)
+Loading required package: Matrix
+Loaded glmnet 5.2
+
+> zfile <- "Governance2026.csv"
+
+> if (!file.exists(zfile)) zfile <- file.choose()
+
+> gov <- read.csv(zfile)
+
+> str(gov)
+'data.frame':	182 obs. of  16 variables:
+ $ country     : chr  "Afghanistan" "Albania" "Algeria" "Angola" ...
+ $ code        : chr  "AFG" "ALB" "DZA" "AGO" ...
+ $ governance  : int  16 39 34 32 36 46 76 69 30 64 ...
+ $ civic       : int  8 68 27 24 59 66 80 83 14 88 ...
+ $ democracy   : num  0.25 6.2 3.55 4.05 6.51 5.35 8.85 8.28 2.8 2.8 ...
+ $ gdp         : num  2236 26702 17646 9964 30475 ...
+ $ govspend    : num  20.9 30.3 36.8 19 31.1 ...
+ $ pricelevel  : num  18.6 42.6 32.6 27.3 45.8 ...
+ $ pop         : int  43844111 2349580 47435312 39040039 45851378 3086700 27614411 9208163 10246996 403033 ...
+ $ popdensity  : num  63.6 88 19.4 29.5 16.6 ...
+ $ passportcost: num  120 80 44 97 70 26 290 124 35 50 ...
+ $ emigrants   : int  7528994 1216628 1780399 616967 1183381 637604 430718 430560 810116 2174 ...
+ $ fememg      : num  47.9 48.7 50.5 49.9 50 ...
+ $ commonwealth: int  0 0 0 0 0 0 1 0 0 1 ...
+ $ region      : chr  "AFC" "UEFA" "CAF" "CAF" ...
+ $ language    : chr  "Other" "Other" "Arabic" "Other" ...
+
+> colSums(is.na(gov))
+     country         code   governance        civic    democracy          gdp 
+           0            0            0            0            0            0 
+    govspend   pricelevel          pop   popdensity passportcost    emigrants 
+           0            0            0            0            0            0 
+      fememg commonwealth       region     language 
+           0            0            0            0 
+
+> gov$gdpK <- gov$gdp/1000
+
+> gov$popM <- gov$pop/1e+06
+
+> gov$emigK <- gov$emigrants/1000
+
+> table(gov$commonwealth)
+
+  0   1 
+133  49 
+
+> table(gov$region)
+
+     AFC      CAF CONCACAF CONMEBOL      OFC     UEFA 
+      43       54       23       10        6       46 
+
+> table(gov$language)
+
+ Arabic English  French   Other Spanish 
+     22      49      15      76      20 
+
+> gov$commonwealth <- factor(gov$commonwealth, levels = c(0, 
++     1), labels = c("No", "Yes"))
+
+> gov$region <- relevel(factor(gov$region), ref = "CAF")
+
+> gov$language <- relevel(factor(gov$language), ref = "Other")
+
+> figdir <- file.path(dirname(normalizePath(zfile)), 
++     "figures")
+
+> dir.create(figdir, showWarnings = FALSE)
+
+> savepng <- function(name) png(file.path(figdir, paste0(name, 
++     ".png")), width = 1600, height = 1200, res = 200)
+
+> iqr_outliers <- function(x, names) {
++     q <- quantile(x, c(0.25, 0.75))
++     iqr <- q[2] - q[1]
++     lo <- q[1] - 1.5 * iqr
++     hi <- q[2] + 1.5 * iqr
++     cat("Low cutoff:", round(lo, 3), "  High cutoff:", round(hi, 
++         3), "\n")
++     out <- which(x < lo | x > hi)
++     if (length(out) == 0) 
++         cat("No numeric outliers\n")
++     else print(data.frame(country = names[out], value = x[out])[order(-x[out]), 
++         ], row.names = FALSE)
++     invisible(out)
++ }
+
+> summary(gov$governance)
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+   9.00   28.00   39.00   42.47   56.00   89.00 
+
+> sd(gov$governance)
+[1] 19.06275
+
+> iqr_outliers(gov$governance, gov$country)
+Low cutoff: -14   High cutoff: 98 
+No numeric outliers
+
+> savepng("01_governance_histogram")
+
+> hist(gov$governance, breaks = 15, col = "gray80", 
++     main = "Distribution of Perceived Governance (CPI 2025)", 
++     xlab = "Governance score (0-100)", ylab = "Number of countries")
+
+> dev.off()
+null device 
+          1 
+
+> xinfo <- list(civic = "Civic space score (0-100)", 
++     democracy = "Democracy Index 2024 (0-10)", gdpK = "GDP per capita 2024 (thousands USD, PPP)", 
++     govspend = "Government spending 2025 (% of GDP)", pricelevel = "Price level index 2024 (USA = 100)", 
++     popM = "Population 2024 (millions)", popdensity = "Population density 2023 (people per sq km)", 
++     passportcost = "Passport fee (USD)", emigK = "Emigrants 2024 (thousands)", 
++     fememg = "Female share of emigrants (%)")
+
+> for (v in names(xinfo)) {
++     cat("\n=====", v, "=====\n")
++     print(summary(gov[[v]]))
++     iqr_outliers(gov[[v]], gov$country)
++     savepng(paste0("02_scatter_", v))
++     plot(gov[[v]], gov$governance, pch = 16, xlab = xinfo[[v]], 
++         ylab = "Governance score (0-100)", main = paste("Governance vs", 
++             v))
++     abline(lm(gov$governance ~ gov[[v]]), col = "red")
++     dev.off()
++ }
+
+===== civic =====
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+   4.00   27.00   49.50   48.94   72.75   98.00 
+Low cutoff: -41.625   High cutoff: 141.375 
+No numeric outliers
+
+===== democracy =====
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+  0.250   2.865   5.325   5.232   7.270   9.810 
+Low cutoff: -3.743   High cutoff: 13.878 
+No numeric outliers
+
+===== gdpK =====
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+  0.700   6.738  18.649  29.966  47.045 156.079 
+Low cutoff: -53.722   High cutoff: 107.506 
+    country    value
+ Luxembourg 156.0794
+  Singapore 153.1612
+    Ireland 140.7792
+      Qatar 126.7126
+
+===== govspend =====
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+  5.402  21.093  30.216  31.486  40.069 101.712 
+Low cutoff: -7.371   High cutoff: 68.533 
+     country     value
+       Libya 101.71195
+ Timor-Leste  89.28962
+     Ukraine  74.18493
+
+===== pricelevel =====
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+  11.91   32.67   40.97   46.68   57.41  110.50 
+Low cutoff: -4.445   High cutoff: 94.517 
+                  country     value
+              Switzerland 110.50021
+                 Barbados 109.60722
+                  Iceland 102.75452
+ United States of America 100.00000
+                  Bahamas  95.63157
+                   Israel  94.65528
+
+===== popM =====
+     Min.   1st Qu.    Median      Mean   3rd Qu.      Max. 
+6.587e-02 3.001e+00 1.068e+01 4.487e+01 3.494e+01 1.464e+03 
+Low cutoff: -44.911   High cutoff: 82.855 
+                          country      value
+                            India 1463.86552
+                            China 1406.58500
+         United States of America  341.78486
+                        Indonesia  285.72124
+                         Pakistan  255.21955
+                          Nigeria  237.52778
+                           Brazil  212.81241
+                       Bangladesh  175.68690
+                           Russia  143.51333
+                         Ethiopia  135.47205
+                           Mexico  131.94690
+                            Japan  123.36673
+                            Egypt  118.36599
+                      Philippines  116.78696
+ Democratic Republic of the Congo  112.83247
+                          Vietnam  101.59853
+                             Iran   92.41768
+                           Turkey   85.87856
+                          Germany   83.49125
+
+===== popdensity =====
+    Min.  1st Qu.   Median     Mean  3rd Qu.     Max. 
+   2.234   32.073   84.329  250.512  205.226 8178.065 
+Low cutoff: -227.657   High cutoff: 464.955 
+     country     value
+   Singapore 8178.0652
+   Hong Kong 7177.2381
+     Bahrain 1971.3238
+    Maldives 1765.0805
+       Malta 1753.9172
+  Bangladesh 1317.2543
+       Yemen  857.3900
+    Barbados  656.5953
+   Mauritius  624.3235
+      Rwanda  587.0623
+     Lebanon  564.3688
+     Burundi  533.0783
+ Netherlands  530.9509
+ South Korea  529.8424
+       India  483.6790
+
+===== passportcost =====
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+   8.00   35.00   57.50   70.97   99.25  350.00 
+Low cutoff: -61.375   High cutoff: 195.625 
+               country value
+ Sao Tome and Principe   350
+                Turkey   312
+             Australia   290
+             Venezuela   216
+                Mexico   209
+               Eritrea   200
+
+===== emigK =====
+     Min.   1st Qu.    Median      Mean   3rd Qu.      Max. 
+    2.174   162.279   634.497  1525.635  1718.222 18533.845 
+Low cutoff: -2171.635   High cutoff: 4052.135 
+        country     value
+          India 18533.845
+          China 11701.619
+         Mexico 11596.529
+        Ukraine  9769.216
+         Russia  9134.094
+          Syria  8927.523
+     Bangladesh  8706.947
+      Venezuela  8328.514
+    Afghanistan  7528.994
+    Philippines  6988.383
+       Pakistan  6915.057
+          Egypt  4820.002
+ United Kingdom  4804.944
+        Romania  4583.819
+         Poland  4572.613
+        Myanmar  4320.462
+        Germany  4297.233
+          Yemen  4233.248
+
+===== fememg =====
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+  18.78   47.52   50.70   49.98   53.78   64.13 
+Low cutoff: 38.128   High cutoff: 63.165 
+      country    value
+ Turkmenistan 64.13405
+      Bahrain 63.88558
+        Niger 38.04059
+     Djibouti 37.77964
+      Senegal 36.87050
+        India 35.78104
+      Vanuatu 35.77161
+     Pakistan 29.69250
+        Egypt 29.58795
+   Bangladesh 27.41053
+       Gambia 18.78485
+
+> catinfo <- list(commonwealth = "Commonwealth member", 
++     region = "FIFA region (reference = CAF)", language = "Official language (reference = Other)")
+
+> for (v in names(catinfo)) {
++     cat("\n=====", v, "=====\n")
++     print(table(gov[[v]]))
++     print(round(tapply(gov$governance, gov[[v]], median), 1))
++     savepng(paste0("03_boxplot_", v))
++     plot(gov[[v]], gov$governance, xlab = catinfo[[v]], ylab = "Governance score (0-100)", 
++         main = paste("Governance by", v))
++     dev.off()
++ }
+
+===== commonwealth =====
+
+ No Yes 
+133  49 
+ No Yes 
+ 38  43 
+
+===== region =====
+
+     CAF      AFC CONCACAF CONMEBOL      OFC     UEFA 
+      54       43       23       10        6       46 
+     CAF      AFC CONCACAF CONMEBOL      OFC     UEFA 
+    30.5     35.0     40.0     34.0     51.0     53.0 
+
+===== language =====
+
+  Other  Arabic English  French Spanish 
+     76      22      49      15      20 
+  Other  Arabic English  French Spanish 
+   40.5    30.5    43.0    32.0    32.5 
+
+> for (v in names(xinfo)) {
++     cat("\n===== Box-Tidwell:", v, "=====\n")
++     bt <- try(boxTidwell(as.formula(paste("governance ~", v)), 
++         data = gov), silent = TRUE)
++     if (inherits(bt, "try-error")) 
++         cat("Box-Tidwell did not converge for", v, "- use the scatterplot\n")
++     else print(bt)
++ }
+
+===== Box-Tidwell: civic =====
+ MLE of lambda Score Statistic (t) Pr(>|t|)   
+        2.9712              3.3337 0.001042 **
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+iterations =  5 
+
+===== Box-Tidwell: democracy =====
+ MLE of lambda Score Statistic (t) Pr(>|t|)   
+        3.9682              2.7133 0.007312 **
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+iterations =  7 
+
+===== Box-Tidwell: gdpK =====
+ MLE of lambda Score Statistic (t)  Pr(>|t|)    
+       0.54941             -4.0391 7.952e-05 ***
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+iterations =  2 
+
+===== Box-Tidwell: govspend =====
+ MLE of lambda Score Statistic (t) Pr(>|t|)    
+       -0.1946             -4.6467 6.52e-06 ***
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+iterations =  13 
+
+===== Box-Tidwell: pricelevel =====
+ MLE of lambda Score Statistic (t) Pr(>|t|)
+        1.1285              0.4503   0.6531
+
+iterations =  4 
+
+===== Box-Tidwell: popM =====
+Box-Tidwell did not converge for popM - use the scatterplot
+
+===== Box-Tidwell: popdensity =====
+ MLE of lambda Score Statistic (t) Pr(>|t|)
+       0.75511             -0.2708   0.7869
+
+iterations =  5 
+
+===== Box-Tidwell: passportcost =====
+Box-Tidwell did not converge for passportcost - use the scatterplot
+
+===== Box-Tidwell: emigK =====
+ MLE of lambda Score Statistic (t) Pr(>|t|)   
+       0.24953              2.7075 0.007435 **
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+iterations =  10 
+
+===== Box-Tidwell: fememg =====
+ MLE of lambda Score Statistic (t) Pr(>|t|)
+        1.0508              0.0329   0.9738
+
+iterations =  26 
+
+> gov$log.gdpK <- log(gov$gdpK)
+
+> gov$log.govspend <- log(gov$govspend)
+
+> gov$log.emigK <- log(gov$emigK)
+
+> gov$log.popM <- log(gov$popM)
+
+> gov$log.popdensity <- log(gov$popdensity)
+
+> tinfo <- list(log.gdpK = "log of GDP per capita (thousands USD)", 
++     log.govspend = "log of government spending (% of GDP)", log.emigK = "log of emigrants (thousands)", 
++     log.popM = "log of population (millions)", log.popdensity = "log of population density")
+
+> for (v in names(tinfo)) {
++     savepng(paste0("04_scatter_", v))
++     plot(gov[[v]], gov$governance, pch = 16, xlab = tinfo[[v]], 
++         ylab = "Governance score (0-100)", main = paste("Governance vs", 
++             v))
++     abline(lm(gov$governance ~ gov[[v]]), col = "red")
++     dev.off()
++ }
+
+> contvars <- c("governance", "civic", "democracy", 
++     "log.gdpK", "log.govspend", "pricelevel", "log.popM", "log.popdensity", 
++     "passportcost", "log.emigK", "fememg")
+
+> round(cor(gov[, contvars]), 2)
+               governance civic democracy log.gdpK log.govspend pricelevel
+governance           1.00  0.62      0.66     0.73         0.45       0.69
+civic                0.62  1.00      0.74     0.44         0.42       0.54
+democracy            0.66  0.74      1.00     0.54         0.40       0.53
+log.gdpK             0.73  0.44      0.54     1.00         0.46       0.54
+log.govspend         0.45  0.42      0.40     0.46         1.00       0.32
+pricelevel           0.69  0.54      0.53     0.54         0.32       1.00
+log.popM            -0.26 -0.42     -0.10    -0.13        -0.22      -0.24
+log.popdensity       0.14 -0.04      0.02     0.08        -0.09       0.06
+passportcost         0.05  0.07      0.05    -0.02        -0.08       0.26
+log.emigK           -0.29 -0.35     -0.10    -0.09        -0.15      -0.26
+fememg               0.20  0.25      0.23     0.35         0.23       0.14
+               log.popM log.popdensity passportcost log.emigK fememg
+governance        -0.26           0.14         0.05     -0.29   0.20
+civic             -0.42          -0.04         0.07     -0.35   0.25
+democracy         -0.10           0.02         0.05     -0.10   0.23
+log.gdpK          -0.13           0.08        -0.02     -0.09   0.35
+log.govspend      -0.22          -0.09        -0.08     -0.15   0.23
+pricelevel        -0.24           0.06         0.26     -0.26   0.14
+log.popM           1.00           0.02        -0.01      0.77  -0.24
+log.popdensity     0.02           1.00        -0.12      0.10  -0.07
+passportcost      -0.01          -0.12         1.00      0.03  -0.07
+log.emigK          0.77           0.10         0.03      1.00  -0.14
+fememg            -0.24          -0.07        -0.07     -0.14   1.00
+
+> zcor <- cor(gov[, contvars[-1]])
+
+> zcor[upper.tri(zcor, diag = TRUE)] <- NA
+
+> which(abs(zcor) > 0.8, arr.ind = TRUE)
+     row col
+
+> gov.form <- governance ~ civic + democracy + log.gdpK + 
++     log.govspend + pricelevel + log.popM + log.popdensity + passportcost + 
++     log.emigK + fememg + commonwealth + region + language
+
+> gov.full <- lm(gov.form, data = gov)
+
+> summary(gov.full)
+
+Call:
+lm(formula = gov.form, data = gov)
+
+Residuals:
+    Min      1Q  Median      3Q     Max 
+-26.288  -6.240  -0.685   4.856  30.459 
+
+Coefficients:
+                  Estimate Std. Error t value Pr(>|t|)    
+(Intercept)      -1.035845  10.334944  -0.100  0.92029    
+civic             0.093597   0.052226   1.792  0.07499 .  
+democracy         1.279887   0.543150   2.356  0.01966 *  
+log.gdpK          8.669739   1.031195   8.407 2.11e-14 ***
+log.govspend      4.158629   2.084190   1.995  0.04769 *  
+pricelevel        0.251642   0.057793   4.354 2.37e-05 ***
+log.popM         -0.268649   0.736061  -0.365  0.71560    
+log.popdensity    1.288159   0.619546   2.079  0.03918 *  
+passportcost     -0.001928   0.014836  -0.130  0.89674    
+log.emigK        -0.756652   0.757585  -0.999  0.31941    
+fememg           -0.218520   0.131461  -1.662  0.09841 .  
+commonwealthYes  -2.180962   2.794358  -0.780  0.43625    
+regionAFC        -3.977880   2.863935  -1.389  0.16676    
+regionCONCACAF   -8.872132   3.507409  -2.530  0.01238 *  
+regionCONMEBOL   -6.271426   4.954445  -1.266  0.20741    
+regionOFC        -2.900963   4.932796  -0.588  0.55729    
+regionUEFA      -11.147672   3.669791  -3.038  0.00278 ** 
+languageArabic   -5.929714   2.877111  -2.061  0.04091 *  
+languageEnglish   1.141322   2.952396   0.387  0.69958    
+languageFrench    0.544392   3.128002   0.174  0.86205    
+languageSpanish  -6.846289   3.961429  -1.728  0.08586 .  
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+Residual standard error: 9.607 on 161 degrees of freedom
+Multiple R-squared:  0.7741,	Adjusted R-squared:  0.746 
+F-statistic: 27.58 on 20 and 161 DF,  p-value: < 2.2e-16
+
+
+> vif(gov.full)
+                    GVIF Df GVIF^(1/(2*Df))
+civic           3.746409  1        1.935564
+democracy       3.314437  1        1.820560
+log.gdpK        3.141420  1        1.772405
+log.govspend    1.729511  1        1.315109
+pricelevel      2.614061  1        1.616806
+log.popM        3.543732  1        1.882480
+log.popdensity  1.475821  1        1.214834
+passportcost    1.237590  1        1.112470
+log.emigK       3.617807  1        1.902053
+fememg          1.390127  1        1.179036
+commonwealth    3.029375  1        1.740510
+region         26.946489  5        1.390113
+language       14.410513  4        1.395838
+
+> bptest(gov.full, varformula = ~fitted(gov.full))
+
+	studentized Breusch-Pagan test
+
+data:  gov.full
+BP = 0.0024726, df = 1, p-value = 0.9603
+
+
+> savepng("05_full_residuals")
+
+> plot(fitted(gov.full), rstudent(gov.full), pch = 16, 
++     xlab = "Fitted governance", ylab = "Studentized residuals", 
++     main = "Full model: studentized residuals vs fitted")
+
+> abline(h = c(-3, 0, 3), lty = c(2, 1, 2), col = c("red", 
++     "gray", "red"))
+
+> dev.off()
+null device 
+          1 
+
+> n <- nrow(gov)
+
+> gov.null <- lm(governance ~ 1, data = gov)
+
+> gov.stepbic <- step(gov.null, scope = list(lower = gov.null, 
++     upper = gov.full), direction = "both", k = log(n))
+Start:  AIC=1077.18
+governance ~ 1
+
+                 Df Sum of Sq   RSS     AIC
++ log.gdpK        1     34869 30905  944.92
++ pricelevel      1     30960 34813  966.59
++ democracy       1     28473 37300  979.15
++ civic           1     25489 40284  993.15
++ log.govspend    1     13315 52458 1041.21
++ region          5     15052 50721 1055.90
++ log.emigK       1      5383 60390 1066.84
++ log.popM        1      4354 61420 1069.92
++ fememg          1      2763 63010 1074.57
+<none>                        65773 1077.18
++ log.popdensity  1      1309 64464 1078.72
++ commonwealth    1       957 64816 1079.71
++ passportcost    1       169 65604 1081.91
++ language        4      3744 62029 1087.33
+
+Step:  AIC=944.92
+governance ~ log.gdpK
+
+                 Df Sum of Sq   RSS     AIC
++ pricelevel      1      7948 22957  896.01
++ civic           1      7347 23558  900.71
++ democracy       1      6613 24292  906.30
++ log.emigK       1      3307 27597  929.52
++ language        4      5202 25703  932.19
++ commonwealth    1      1922 28983  938.43
++ log.popM        1      1742 29162  939.56
++ log.govspend    1      1099 29805  943.53
+<none>                        30905  944.92
++ log.popdensity  1       427 30478  947.59
++ passportcost    1       257 30648  948.60
++ fememg          1       191 30714  948.99
++ region          5      3267 27637  950.60
+- log.gdpK        1     34869 65773 1077.18
+
+Step:  AIC=896.01
+governance ~ log.gdpK + pricelevel
+
+                 Df Sum of Sq   RSS    AIC
++ civic           1    2958.9 19998 876.11
++ democracy       1    2905.1 20052 876.59
++ commonwealth    1    1412.4 21545 889.66
++ log.emigK       1    1327.2 21630 890.38
++ language        4    2947.8 20009 891.82
+<none>                        22957 896.01
++ log.govspend    1     640.7 22316 896.07
++ log.popM        1     566.2 22391 896.67
++ log.popdensity  1     350.3 22607 898.42
++ passportcost    1     180.7 22776 899.78
++ fememg          1      66.0 22891 900.70
++ region          5    1951.2 21006 905.87
+- pricelevel      1    7947.6 30905 944.92
+- log.gdpK        1   11856.0 34813 966.59
+
+Step:  AIC=876.11
+governance ~ log.gdpK + pricelevel + civic
+
+                 Df Sum of Sq   RSS    AIC
++ region          5    2887.1 17111 873.75
++ democracy       1     664.2 19334 875.16
++ commonwealth    1     644.6 19354 875.35
++ log.popdensity  1     602.9 19395 875.74
+<none>                        19998 876.11
++ log.emigK       1     486.6 19512 876.83
++ language        4    1961.4 18037 878.13
++ fememg          1     265.7 19733 878.88
++ log.govspend    1     129.4 19869 880.13
++ passportcost    1     119.3 19879 880.22
++ log.popM        1      22.3 19976 881.11
+- civic           1    2958.9 22957 896.01
+- pricelevel      1    3559.5 23558 900.71
+- log.gdpK        1    9003.0 29001 938.55
+
+Step:  AIC=873.75
+governance ~ log.gdpK + pricelevel + civic + region
+
+                 Df Sum of Sq   RSS    AIC
+<none>                        17111 873.75
++ democracy       1     475.0 16636 873.83
++ log.popdensity  1     410.8 16700 874.53
++ commonwealth    1     302.2 16809 875.71
+- region          5    2887.1 19998 876.11
++ log.govspend    1     240.1 16871 876.38
++ log.emigK       1      91.7 17019 877.98
++ fememg          1      62.6 17049 878.29
++ passportcost    1      49.7 17062 878.42
++ log.popM        1      41.5 17070 878.51
++ language        4     677.5 16434 887.21
+- pricelevel      1    3577.1 20688 903.10
+- civic           1    3894.8 21006 905.87
+- log.gdpK        1    8023.0 25134 938.52
+
+> summary(gov.stepbic)
+
+Call:
+lm(formula = governance ~ log.gdpK + pricelevel + civic + region, 
+    data = gov)
+
+Residuals:
+    Min      1Q  Median      3Q     Max 
+-28.204  -6.342  -1.276   5.419  34.006 
+
+Coefficients:
+                Estimate Std. Error t value Pr(>|t|)    
+(Intercept)     -1.64182    2.28895  -0.717 0.474167    
+log.gdpK         8.50395    0.94421   9.006 3.81e-16 ***
+pricelevel       0.30393    0.05054   6.014 1.05e-08 ***
+civic            0.23224    0.03701   6.275 2.72e-09 ***
+regionAFC       -2.22522    2.35985  -0.943 0.347022    
+regionCONCACAF -12.40972    2.81428  -4.410 1.81e-05 ***
+regionCONMEBOL -13.24454    3.61755  -3.661 0.000333 ***
+regionOFC       -3.90785    4.62234  -0.845 0.399040    
+regionUEFA      -8.97633    2.78085  -3.228 0.001492 ** 
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+Residual standard error: 9.945 on 173 degrees of freedom
+Multiple R-squared:  0.7398,	Adjusted R-squared:  0.7278 
+F-statistic:  61.5 on 8 and 173 DF,  p-value: < 2.2e-16
+
+
+> gov.mf <- model.frame(gov.form, data = gov)
+
+> gov.mm <- model.matrix(gov.form, data = gov.mf)
+
+> gov.groupid <- attr(gov.mm, "assign")
+
+> gov.abess <- abess(x = gov.mm[, gov.groupid != 0], 
++     y = model.response(gov.mf), group.index = gov.groupid[gov.groupid != 
++         0], family = "gaussian", tune.type = "bic")
+
+> print(gov.abess)
+Call:
+abess.default(x = gov.mm[, gov.groupid != 0], y = model.response(gov.mf), 
+    family = "gaussian", tune.type = "bic", group.index = gov.groupid[gov.groupid != 
+        0])
+
+   support.size       dev      BIC
+1             0 180.69589 945.8204
+2             1  84.90314 813.5590
+3             2  63.06915 764.6582
+4             3  54.94029 744.7490
+5             4  53.16950 743.9903
+6             5  45.14741 719.4278
+7             6  44.26017 757.4476
+8             7  43.15534 758.0508
+9             8  42.20488 759.2016
+10            9  41.60798 761.8132
+11           10  41.02236 764.4375
+12           11  40.86060 768.9224
+13           12  40.82795 773.9809
+14           13  40.82366 779.1658
+
+> coef(gov.abess, support.size = gov.abess$best.size)
+21 x 1 sparse Matrix of class "dgCMatrix"
+                          5
+(intercept)      -0.8508240
+civic             0.2013218
+democracy         .        
+log.gdpK          8.7530501
+log.govspend      .        
+pricelevel        0.3079998
+log.popM          .        
+log.popdensity    .        
+passportcost      .        
+log.emigK         .        
+fememg            .        
+commonwealthYes   .        
+regionAFC        -2.0194990
+regionCONCACAF  -11.8163903
+regionCONMEBOL   -9.9735097
+regionOFC        -5.5066897
+regionUEFA       -8.9456414
+languageArabic   -4.4041882
+languageEnglish   2.0922368
+languageFrench   -0.4587874
+languageSpanish  -3.7835642
+
+> set.seed(565)
+
+> gov.lasso <- cv.glmnet(x = gov.mm[, gov.groupid != 
++     0], y = model.response(gov.mf), family = "gaussian", standardize = TRUE)
+
+> print(gov.lasso)
+
+Call:  cv.glmnet(x = gov.mm[, gov.groupid != 0], y = model.response(gov.mf),      family = "gaussian", standardize = TRUE) 
+
+Measure: Mean-Squared Error 
+
+    Lambda Index Measure    SE Nonzero
+min 0.2534    44   101.8 13.11      15
+1se 1.7877    23   114.5 12.00       6
+
+> coef(gov.lasso, s = "lambda.min")
+21 x 1 sparse Matrix of class "dgCMatrix"
+                 lambda.min
+(Intercept)      1.26258846
+civic            0.08750716
+democracy        1.36364080
+log.gdpK         7.22617284
+log.govspend     2.44578253
+pricelevel       0.24349124
+log.popM         .         
+log.popdensity   0.96796147
+passportcost     .         
+log.emigK       -0.96145325
+fememg          -0.12129921
+commonwealthYes  .         
+regionAFC        .         
+regionCONCACAF  -4.25370917
+regionCONMEBOL  -1.50179644
+regionOFC        .         
+regionUEFA      -3.85380467
+languageArabic  -2.53955529
+languageEnglish  1.03696574
+languageFrench   0.83403649
+languageSpanish -6.14702440
+
+> coef(gov.lasso, s = "lambda.1se")
+21 x 1 sparse Matrix of class "dgCMatrix"
+                 lambda.1se
+(Intercept)      8.32336542
+civic            0.07071641
+democracy        1.26843647
+log.gdpK         5.82553782
+log.govspend     .         
+pricelevel       0.22884714
+log.popM         .         
+log.popdensity   .         
+passportcost     .         
+log.emigK       -0.40605143
+fememg           .         
+commonwealthYes  .         
+regionAFC        .         
+regionCONCACAF   .         
+regionCONMEBOL   .         
+regionOFC        .         
+regionUEFA       .         
+languageArabic   .         
+languageEnglish  .         
+languageFrench   .         
+languageSpanish -3.77602781
+
+> savepng("06_lasso_cv")
+
+> plot(gov.lasso)
+
+> dev.off()
+null device 
+          1 
+
+> gov.candA <- lm(governance ~ civic + log.gdpK + pricelevel + 
++     region, data = gov)
+
+> gov.candB <- lm(governance ~ civic + log.gdpK + pricelevel + 
++     region + language, data = gov)
+
+> summary(gov.candA)
+
+Call:
+lm(formula = governance ~ civic + log.gdpK + pricelevel + region, 
+    data = gov)
+
+Residuals:
+    Min      1Q  Median      3Q     Max 
+-28.204  -6.342  -1.276   5.419  34.006 
+
+Coefficients:
+                Estimate Std. Error t value Pr(>|t|)    
+(Intercept)     -1.64182    2.28895  -0.717 0.474167    
+civic            0.23224    0.03701   6.275 2.72e-09 ***
+log.gdpK         8.50395    0.94421   9.006 3.81e-16 ***
+pricelevel       0.30393    0.05054   6.014 1.05e-08 ***
+regionAFC       -2.22522    2.35985  -0.943 0.347022    
+regionCONCACAF -12.40972    2.81428  -4.410 1.81e-05 ***
+regionCONMEBOL -13.24454    3.61755  -3.661 0.000333 ***
+regionOFC       -3.90785    4.62234  -0.845 0.399040    
+regionUEFA      -8.97633    2.78085  -3.228 0.001492 ** 
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+Residual standard error: 9.945 on 173 degrees of freedom
+Multiple R-squared:  0.7398,	Adjusted R-squared:  0.7278 
+F-statistic:  61.5 on 8 and 173 DF,  p-value: < 2.2e-16
+
+
+> summary(gov.candB)
+
+Call:
+lm(formula = governance ~ civic + log.gdpK + pricelevel + region + 
+    language, data = gov)
+
+Residuals:
+     Min       1Q   Median       3Q      Max 
+-24.6058  -6.2570  -0.5762   5.3759  31.4497 
+
+Coefficients:
+                 Estimate Std. Error t value Pr(>|t|)    
+(Intercept)      -0.85082    2.62376  -0.324 0.746130    
+civic             0.20132    0.03885   5.182 6.20e-07 ***
+log.gdpK          8.75305    0.96069   9.111 2.29e-16 ***
+pricelevel        0.30800    0.05216   5.905 1.89e-08 ***
+regionAFC        -2.01950    2.65161  -0.762 0.447352    
+regionCONCACAF  -11.81639    3.25056  -3.635 0.000368 ***
+regionCONMEBOL   -9.97351    4.84653  -2.058 0.041138 *  
+regionOFC        -5.50669    4.73331  -1.163 0.246311    
+regionUEFA       -8.94564    3.30233  -2.709 0.007446 ** 
+languageArabic   -4.40419    2.77073  -1.590 0.113807    
+languageEnglish   2.09224    2.42257   0.864 0.389008    
+languageFrench   -0.45879    3.12059  -0.147 0.883292    
+languageSpanish  -3.78356    3.86117  -0.980 0.328535    
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+Residual standard error: 9.861 on 169 degrees of freedom
+Multiple R-squared:  0.7501,	Adjusted R-squared:  0.7324 
+F-statistic: 42.28 on 12 and 169 DF,  p-value: < 2.2e-16
+
+
+> anova(gov.candA, gov.candB)
+Analysis of Variance Table
+
+Model 1: governance ~ civic + log.gdpK + pricelevel + region
+Model 2: governance ~ civic + log.gdpK + pricelevel + region + language
+  Res.Df   RSS Df Sum of Sq      F Pr(>F)
+1    173 17111                           
+2    169 16434  4     677.5 1.7418 0.1431
+
+> BIC(gov.candA, gov.candB)
+          df      BIC
+gov.candA 10 1395.447
+gov.candB 14 1408.910
+
+> gov.final <- gov.candA
+
+> summary(gov.final)
+
+Call:
+lm(formula = governance ~ civic + log.gdpK + pricelevel + region, 
+    data = gov)
+
+Residuals:
+    Min      1Q  Median      3Q     Max 
+-28.204  -6.342  -1.276   5.419  34.006 
+
+Coefficients:
+                Estimate Std. Error t value Pr(>|t|)    
+(Intercept)     -1.64182    2.28895  -0.717 0.474167    
+civic            0.23224    0.03701   6.275 2.72e-09 ***
+log.gdpK         8.50395    0.94421   9.006 3.81e-16 ***
+pricelevel       0.30393    0.05054   6.014 1.05e-08 ***
+regionAFC       -2.22522    2.35985  -0.943 0.347022    
+regionCONCACAF -12.40972    2.81428  -4.410 1.81e-05 ***
+regionCONMEBOL -13.24454    3.61755  -3.661 0.000333 ***
+regionOFC       -3.90785    4.62234  -0.845 0.399040    
+regionUEFA      -8.97633    2.78085  -3.228 0.001492 ** 
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+Residual standard error: 9.945 on 173 degrees of freedom
+Multiple R-squared:  0.7398,	Adjusted R-squared:  0.7278 
+F-statistic:  61.5 on 8 and 173 DF,  p-value: < 2.2e-16
+
+
+> confint(gov.final)
+                     2.5 %     97.5 %
+(Intercept)     -6.1596850  2.8760363
+civic            0.1591940  0.3052920
+log.gdpK         6.6402869 10.3676043
+pricelevel       0.2041759  0.4036773
+regionAFC       -6.8830299  2.4325904
+regionCONCACAF -17.9644617 -6.8549741
+regionCONMEBOL -20.3847602 -6.1043161
+regionOFC      -13.0312837  5.2155853
+regionUEFA     -14.4650958 -3.4875730
+
+> vif(gov.final)
+               GVIF Df GVIF^(1/(2*Df))
+civic      1.755631  1        1.325002
+log.gdpK   2.457751  1        1.567722
+pricelevel 1.865324  1        1.365769
+region     2.769082  5        1.107219
+
+> boxTidwell(governance ~ civic + gdpK + pricelevel, 
++     other.x = ~region, data = gov)
+           MLE of lambda Score Statistic (t)  Pr(>|t|)    
+civic            1.60396              0.6561   0.51263    
+gdpK             0.25019             -4.5595 9.772e-06 ***
+pricelevel       2.14644              2.0407   0.04283 *  
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+iterations =  12 
+
+Score test for null hypothesis that all lambdas = 1:
+F = 7.7951, df = 3 and 170, Pr(>F) = 6.604e-05
+
+
+> bptest(gov.final, varformula = ~fitted(gov.final))
+
+	studentized Breusch-Pagan test
+
+data:  gov.final
+BP = 0.82033, df = 1, p-value = 0.3651
+
+
+> gov.rstud <- rstudent(gov.final)
+
+> savepng("07_final_residuals")
+
+> plot(fitted(gov.final), gov.rstud, pch = 16, xlab = "Fitted governance", 
++     ylab = "Studentized residuals", main = "Final model: studentized residuals vs fitted")
+
+> abline(h = c(-3, 0, 3), lty = c(2, 1, 2), col = c("red", 
++     "gray", "red"))
+
+> dev.off()
+null device 
+          1 
+
+> for (v in c("civic", "log.gdpK", "pricelevel")) {
++     savepng(paste0("08_final_resid_vs_", v))
++     plot(gov[[v]], gov.rstud, pch = 16, xlab = v, ylab = "Studentized residuals", 
++         main = paste("Final model: studentized residuals vs", 
++             v))
++     abline(h = 0, col = "gray")
++     dev.off()
++ }
+
+> savepng("09_final_qqplot")
+
+> qqPlot(gov.final, main = "Final model: Q-Q plot of studentized residuals", 
++     ylab = "Studentized residuals")
+[1]  18 137
+
+> dev.off()
+null device 
+          1 
+
+> shapiro.test(gov.rstud)
+
+	Shapiro-Wilk normality test
+
+data:  gov.rstud
+W = 0.98046, p-value = 0.01184
+
+
+> data.frame(country = gov$country, rstudent = round(gov.rstud, 
++     3))[abs(gov.rstud) > 3, ]
+    country rstudent
+18   Bhutan    3.302
+137  Rwanda    3.571
+
+> outlierTest(gov.final)
+No Studentized residuals with Bonferroni p < 0.05
+Largest |rstudent|:
+    rstudent unadjusted p-value Bonferroni p
+137 3.570973         0.00046134     0.083963
+
+> head(data.frame(country = gov$country, governance = gov$governance, 
++     fitted = round(fitted(gov.final), 1), rstudent = round(gov.rstud, 
++         2))[order(-abs(gov.rstud)), ], 10)
+              country governance fitted rstudent
+137            Rwanda         58   24.0     3.57
+18             Bhutan         71   39.7     3.30
+98              Libya         13   41.2    -2.94
+27         Cabo Verde         62   35.7     2.75
+41               Cuba         40   15.7     2.58
+52  Equatorial Guinea         15   38.4    -2.44
+60              Gabon         29   48.6    -2.03
+146         Singapore         84   64.7     2.02
+175           Uruguay         73   55.4     1.89
+178         Venezuela         10   27.0    -1.86
+
+> zb <- coef(gov.final)
+
+> zb["log.gdpK"]/100
+  log.gdpK 
+0.08503946 
+
+> zb["log.gdpK"] * log(2)
+log.gdpK 
+5.894486 
+Warning messages:
+1: package 'abess' was built under R version 4.6.2 
+2: package 'glmnet' was built under R version 4.6.2 
+3: In boxTidwell.default(y, X1, X2, max.iter = max.iter, tol = tol,  :
+  maximum iterations exceeded
