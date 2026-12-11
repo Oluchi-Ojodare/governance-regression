@@ -36,4 +36,4 @@ The dataset (`Governance2026.csv`) was provided by the course and is not include
 
 ## Team and acknowledgements
 
-This was a Group 6 team project with my teammates Gibran and Saddie. Thank you both for your work on it.
+This was a Group 6 team project with my teammates Gibran and Sadie. Thank you both for your work on it.
