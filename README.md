@@ -32,7 +32,7 @@ R² = 0.740, adjusted R² = 0.728, residual SE = 9.95 on 173 df.
 - `governance_analysis.R`: the full analysis script.
 - `governance_output.txt`: console output from a full run.
 
-The dataset (`Governance2026.csv`) was provided by the course and is not included. To reproduce, place it next to the script and run it in R with the `car`, `lmtest`, `abess` and `glmnet` packages. Figures are written to a `figures/` folder.
+The dataset (`Governance2026.csv`) was provided by the course and is not included here, but `governance_output.txt` shows every result the script produced. If you have the file, place it next to the script and run it in R with the `car`, `lmtest`, `abess` and `glmnet` packages. Figures are written to a `figures/` folder.
 
 ## Team and acknowledgements
 
